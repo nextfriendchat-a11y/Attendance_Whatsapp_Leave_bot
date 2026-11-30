@@ -18,8 +18,10 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -220,6 +222,39 @@ class Bot:
         log.info("Bot stopped")
 
 
+def start_health_server() -> None:
+    """Answer HTTP requests with 200 OK so hosts that need a Web Service port (Render) keep the bot running.
+
+    Only starts when the PORT environment variable is set (Render sets it automatically).
+    """
+    port = os.getenv("PORT", "").strip()
+    if not port:
+        return
+
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            self._reply(with_body=True)
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._reply(with_body=False)
+
+        def _reply(self, with_body: bool) -> None:
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if with_body:
+                self.wfile.write(body)
+
+        def log_message(self, format: str, *args) -> None:  # noqa: A002 — silence per-request logs
+            return
+
+    server = ThreadingHTTPServer(("0.0.0.0", int(port)), HealthHandler)
+    threading.Thread(target=server.serve_forever, name="health", daemon=True).start()
+    log.info("Health server listening on port %s", port)
+
+
 def check(openwa: OpenWAClient, website: WebsiteClient) -> int:
     ok = True
     try:
@@ -268,6 +303,7 @@ def main() -> None:
     tz = ZoneInfo(os.getenv("TIMEZONE", "Asia/Karachi"))
     state = load_state()
     bot = Bot(openwa, website, tz, state, int(os.getenv("BACKLOG_SECONDS", "300")))
+    start_health_server()
     log.info("Starting WhatsApp leave bot (poll every %ss)", os.getenv("POLL_SECONDS", "5"))
     bot.run(float(os.getenv("POLL_SECONDS", "5")))
 

@@ -87,8 +87,25 @@ nssm start ServionLeaveBot
 
 Disable sleep on the machine (`powercfg /change standby-timeout-ac 0`).
 
+## Run on Render (free Web Service)
+
+The bot serves a tiny health endpoint on `$PORT` (returns `200 ok`), which lets it run as a free **Web Service**. The endpoint only starts when `PORT` is set, so local runs are unaffected.
+
+1. **New → Web Service**, connect the repo `nextfriendchat-a11y/Attendance_Whatsapp_Leave_bot`, branch `main`. The repo root is this folder, so no root directory is needed.
+2. **Runtime:** Python 3. Set `PYTHON_VERSION` to `3.11` (or newer) in the environment.
+3. **Instance type:** Free.
+4. **Build command:** `pip install -r requirements.txt`
+5. **Start command:** `python bot.py`
+6. **Environment variables:** add the same values as `.env` (`OPENWA_BASE_URL`, `OPENWA_API_KEY`, `OPENWA_SESSION_ID`, `WEBSITE_BASE_URL`, `BOT_API_SECRET`, `TIMEZONE`, `POLL_SECONDS`, `BACKLOG_SECONDS`, `LOG_LEVEL`). Do not upload `.env`.
+7. **Keep it awake:** free Web Services spin down after about 15 minutes without inbound HTTP traffic, and then the bot stops polling. Create a free monitor (for example UptimeRobot) that requests `https://<your-service>.onrender.com/` every 5 minutes.
+8. Check the logs for `OpenWA session ... status=ready`. If it says `not ready`, scan the QR in the OpenWA dashboard.
+
+Limits of the free tier:
+- The disk is ephemeral. `state.json` (conversations and processed message ids) is lost when the service restarts or redeploys. On restart the bot only looks back `BACKLOG_SECONDS`, so messages sent during a restart or spin-down that are older than that window get no reply. Employees should resend those.
+- Run only one instance (the bot polls, so two copies would reply twice). Stop any local copy from the Windows setup above before deploying.
+
 ## Notes
 
-- The bot polls OpenWA every `POLL_SECONDS` (default 5). The Render free tier may sleep; the first request after a sleep can take ~1 minute and is retried automatically.
+- The bot polls OpenWA every `POLL_SECONDS` (default 5). On a free Web Service, the first request after a spin-down can take about a minute while the service wakes; keep the pinger in place to avoid this.
 - Keep `.env` private — it contains the OpenWA API key. Rotate the key in the OpenWA dashboard if it is ever shared.
 - Annual Leave (AL) is recorded by admins only (Admin > Leaves > Record leave).
