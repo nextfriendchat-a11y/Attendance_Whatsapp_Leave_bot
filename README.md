@@ -1,6 +1,6 @@
 # WhatsApp SL / CL leave bot
 
-Python bot that lets employees apply **Sick Leave (SL)** and **Casual Leave (CL)** by WhatsApp.
+Python bot that lets employees apply **Sick Leave (SL)** and **Casual Leave (CL)** by WhatsApp, and lets admin-approved remote employees **clock in / clock out** by WhatsApp (see below).
 It uses the OpenWA gateway (dedicated HR number) and the attendance portal's bot API.
 
 When an employee confirms a leave the bot:
@@ -50,6 +50,24 @@ the bot tells them only HR was notified.
 The bot matches the sender's number against **Admin > Teams & Contacts** (or the cell number on **Admin > Employees**).
 WhatsApp sometimes hides the number behind a private `@lid` id; then the bot asks the employee to reply once with
 `LINK <employee code> <PIN>` (the portal PIN). After that the chat is remembered. 5 wrong PINs lock linking for 30 minutes.
+
+## Remote attendance (CLOCK IN / CLOCK OUT)
+
+Employees the admin has allowed (**Admin > Employees > Edit > Allow remote attendance via WhatsApp**) can mark attendance by WhatsApp, like the fingerprint device:
+
+```
+Employee: clock in        (also: login, check in)
+Bot:      ✅ Clocked in at 9:05 AM — Thu 17-Dec-2026. Send CLOCK OUT when you finish. Your manager and HR have been notified.
+Employee: clock out       (also: logout, check out)
+Bot:      ✅ Clocked out at 6:02 PM — Thu 17-Dec-2026. You clocked in at 9:05 AM. Thank you!
+```
+
+- Writes the standard `attendanceLogs` record (status `P`, time in / time out), so it appears in the admin Attendance list (with a **WhatsApp** badge), the Excel export and the desktop apps.
+- Managers of the employee's teams and HR contacts get a WhatsApp message on every clock-in and clock-out.
+- Employees who are not allowed get "Remote attendance is not enabled for your account".
+- Same rules as the fingerprint device: one clock-in and one clock-out per day, and clock-in is refused if the previous working day (Saturday and Sunday skipped) has no clock-out. Admin fixes yesterday via **Admin > Attendance > Edit**, or marks today's clock-in with **Mark today's clock-in** on the same page.
+- **Overnight:** if the employee clocked in on 17 Dec at 6 PM and sends `clock out` at 1 AM on 18 Dec, it closes the 17 Dec record. The bot replies "Clocked out at 1:00 AM — Fri 18-Dec-2026 (shift of Thu 17-Dec-2026)" and managers/HR get the same wording. Allowed up to `REMOTE_MAX_SHIFT_HOURS` (Website env, default 16 h) after the clock-in.
+- The employee must be linked to the bot like for SL/CL (cell number on the employee/contact, or `LINK <code> <PIN>`).
 
 ## Setup
 

@@ -67,6 +67,14 @@ class WebsiteClient:
             retries=1,
         )
 
+    def clock(self, code: str, action: str, wa_message_id: str | None) -> dict:
+        """Remote attendance: action is 'in' or 'out'. Not retried: a retry after a timeout could be reported as 'already marked'."""
+        return self._post(
+            "clock",
+            {"code": code, "action": action, "waMessageId": wa_message_id},
+            retries=1,
+        )
+
     def request_approval(self, code: str, leave_type: str, dates: list[str]) -> dict:
         # Not retried: a retry after a timeout could create a second pending request.
         return self._post("request-approval", {"code": code, "type": leave_type, "dates": dates}, retries=1)

@@ -53,6 +53,20 @@ HELP_TEXT = (
     "Send *CANCEL* at any time to stop"
 )
 
+CLOCK_HELP_TEXT = (
+    "Remote attendance\n\n"
+    "Send *CLOCK IN* (or *LOGIN*) when you start work\n"
+    "Send *CLOCK OUT* (or *LOGOUT*) when you finish"
+)
+
+_CLOCK_POLITE = r"(?:\s+(?:please|pls|plz))?[.!]*"
+_CLOCK_IN_RE = re.compile(
+    r"(?:(?:clock|check|punch|log)[\s\-_.]*in|login|clockin|checkin|punchin)" + _CLOCK_POLITE
+)
+_CLOCK_OUT_RE = re.compile(
+    r"(?:(?:clock|check|punch|log)[\s\-_.]*out|logout|clockout|checkout|punchout)" + _CLOCK_POLITE
+)
+
 HR_HELP_TEXT = (
     "HR commands\n\n"
     "*PENDING* - list leave requests waiting for approval\n"
@@ -74,6 +88,16 @@ def detect_type(text: str) -> str | None:
     return None
 
 
+def parse_clock(text: str) -> str | None:
+    """'in' for clock-in / login, 'out' for clock-out / logout; None when the text is not a clock command."""
+    t = re.sub(r"\s+", " ", text.lower().strip())
+    if _CLOCK_IN_RE.fullmatch(t):
+        return "in"
+    if _CLOCK_OUT_RE.fullmatch(t):
+        return "out"
+    return None
+
+
 def parse_hr_command(text: str) -> tuple[str, str | None] | None:
     """('approve'|'reject', ref) or ('pending', None); None when the text is not an HR command."""
     t = re.sub(r"\s+", " ", text.lower().strip())
@@ -88,6 +112,18 @@ def parse_hr_command(text: str) -> tuple[str, str | None] | None:
 
 def fmt_date(d: date) -> str:
     return d.strftime("%a %d-%b-%Y")
+
+
+def out_when(res: dict) -> str:
+    """Date the clock-out actually happened (only set for an overnight clock-out)."""
+    return fmt_date(date.fromisoformat(res["outDate"])) if res.get("outDate") else ""
+
+
+def shift_of(res: dict) -> str:
+    """' (shift of Thu 17-Dec-2026)' when a clock-out after midnight was attached to the previous day's record."""
+    if res.get("overnight") and res.get("date"):
+        return f" (shift of {fmt_date(date.fromisoformat(res['date']))})"
+    return ""
 
 
 def fmt_num(n: float) -> str:
@@ -307,6 +343,12 @@ class ConversationEngine:
                 )
             return
 
+        clock_action = parse_clock(lower)
+        if clock_action:
+            self._reset(chat_id)
+            self._handle_clock(chat_id, employee, who, clock_action, message_id)
+            return
+
         if lower in CANCEL:
             self._reset(chat_id)
             self.send(chat_id, "Cancelled. Send *SL* or *CL* to start again.")
@@ -328,7 +370,11 @@ class ConversationEngine:
             elif leave_type in ("SL", "CL"):
                 self._ask_month(chat_id, employee, leave_type, today)
             else:
-                help_text = HELP_TEXT + ("\n\n" + HR_HELP_TEXT if contact.get("isHr") else "")
+                help_text = HELP_TEXT
+                if who.get("remoteAllowed"):
+                    help_text += "\n\n" + CLOCK_HELP_TEXT
+                if contact.get("isHr"):
+                    help_text += "\n\n" + HR_HELP_TEXT
                 self.send(chat_id, f"Hi {employee['name']}.\n\n{help_text}")
             return
 
@@ -580,6 +626,66 @@ class ConversationEngine:
             notified.append({"name": r.get("name"), "phone": r.get("phone"), "ok": ok})
         if res.get("requestId"):
             self.website.notified(res["requestId"], notified)
+
+    # —— remote attendance: CLOCK IN / CLOCK OUT ——
+    def _handle_clock(self, chat_id: str, employee: dict, who: dict, action: str, message_id: str | None) -> None:
+        if not who.get("remoteAllowed"):
+            self.send(
+                chat_id,
+                "Remote attendance is not enabled for your account, so you cannot clock in or out on WhatsApp. "
+                "Please contact HR.",
+            )
+            return
+        try:
+            res = self.website.clock(employee["code"], action, message_id)
+        except WebsiteError as err:
+            log.warning("clock %s failed for %s: %s", action, employee["code"], err)
+            self.send(chat_id, f"Could not clock {action}: {err}")
+            return
+
+        when = fmt_date(date.fromisoformat(res["date"])) if res.get("date") else ""
+        if action == "in":
+            text = f"✅ Clocked in at *{res.get('time12h', '')}* — {when}."
+            if res.get("isLate"):
+                mins = int(round(float(res.get("lateHours") or 0) * 60))
+                deadline = f" (deadline {res['shiftStart12h']})" if res.get("shiftStart12h") else ""
+                text += f"\n⚠️ You are late by {mins} min{deadline}."
+            text += "\n\nSend *CLOCK OUT* when you finish."
+        else:
+            text = (
+                f"✅ Clocked out at *{res.get('time12h', '')}* — {out_when(res) or when}"
+                f"{shift_of(res)}.\n"
+                f"You clocked in at {res.get('timeIn12h', '')}. Thank you!"
+            )
+        self.send(chat_id, text + "\n" + notified_line(res.get("recipients") or []))
+        self._notify_clock(res, employee, action)
+
+    def _notify_clock(self, res: dict, employee: dict, action: str) -> None:
+        recipients = res.get("recipients") or []
+        if not recipients:
+            log.warning("No manager/HR recipients configured for %s", employee["code"])
+            return
+        teams = ", ".join(res.get("teams") or []) or "—"
+        stamp = self.now_fn().strftime("%d-%b-%Y %I:%M %p")
+        when = fmt_date(date.fromisoformat(res["date"])) if res.get("date") else ""
+        label = "Clock in" if action == "in" else "Clock out"
+        text = (
+            "*Remote attendance*\n\n"
+            f"Employee: *{employee['name']}* (Code {employee['code']})\n"
+            f"Team: {teams}\n"
+            f"Action: *{label}* at {res.get('time12h', '')}\n"
+            f"Date: {out_when(res) or when}{shift_of(res)}"
+        )
+        if action == "in" and res.get("isLate"):
+            mins = int(round(float(res.get("lateHours") or 0) * 60))
+            text += f"\n⚠️ Late by {mins} min"
+        if action == "out" and res.get("timeIn12h"):
+            text += f"\nClocked in at: {res['timeIn12h']}"
+        text += f"\n\nMarked via WhatsApp on {stamp}."
+        for r in recipients:
+            chat = to_chat_id(r.get("phone"))
+            if not chat or not self.send(chat, text):
+                log.warning("Could not notify %s about %s", r.get("name"), label)
 
     # —— earlier month: request HR approval ——
     def _request_approval(
