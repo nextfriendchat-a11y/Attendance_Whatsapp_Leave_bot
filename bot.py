@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 from conversation import ConversationEngine
-from openwa_client import OpenWAClient, OpenWAError
+from openwa_client import OpenWAClient, OpenWAError, OpenWARateLimited
 from phone_utils import normalize_phone, phone_from_chat_id
 from website_client import WebsiteClient, WebsiteError
 
@@ -38,6 +38,8 @@ STATE_PATH = HERE / "state.json"
 MAX_PROCESSED_IDS = 5000
 CONTACTS_TTL_SECONDS = 600
 TEXT_TYPES = {"text", "chat", ""}
+MAX_CHATS_PER_POLL = 5  # keeps requests per poll low so OpenWA's rate limiter is not hit
+UNREAD_RECHECK_SECONDS = 60  # how often a chat that stays "unread" is re-fetched when nothing new arrived
 
 log = logging.getLogger("bot")
 _running = True
@@ -111,6 +113,7 @@ class Bot:
         self.state.setdefault("processed", [])
         self.state.setdefault("chat_ts", {})
         self.state.setdefault("chat_seen", {})
+        self.state.setdefault("unread_checked", {})
         self.state.setdefault("since", time.time() - backlog_seconds)
         self.processed = set(self.state["processed"])
         self.own_phone: str | None = None
@@ -148,6 +151,8 @@ class Bot:
         changed = False
         chats = self.openwa.chats()
         since = float(self.state["since"])
+        unread_checked = self.state["unread_checked"]
+        fetched = 0
         for chat in chats:
             chat_id = chat.get("id") or ""
             if not chat_id or chat.get("isGroup") or chat.get("kind") not in (None, "individual"):
@@ -157,15 +162,32 @@ class Bot:
             last = float(self.state["chat_ts"].get(chat_id, since))
             chat_ts = message_ts(chat)
             seen = float(self.state["chat_seen"].get(chat_id, 0))
-            if chat_ts and (chat_ts < since or chat_ts <= seen) and not chat.get("unreadCount"):
-                continue
+            unread = bool(chat.get("unreadCount"))
+            already_seen = bool(chat_ts) and (chat_ts < since or chat_ts <= seen)
+            if already_seen:
+                # Nothing new since we last looked. A chat that merely stays "unread" is re-checked
+                # at most once per UNREAD_RECHECK_SECONDS instead of on every poll.
+                if not unread:
+                    continue
+                if time.time() - float(unread_checked.get(chat_id, 0)) < UNREAD_RECHECK_SECONDS:
+                    continue
+            if fetched >= MAX_CHATS_PER_POLL:
+                break  # the rest are picked up on the next poll
+            fetched += 1
             try:
                 messages = self.openwa.messages(chat_id, limit=20)
+            except OpenWARateLimited:
+                if changed:
+                    save_state(self.state)
+                raise
             except OpenWAError as err:
                 log.warning("messages for %s failed: %s", chat_id, err)
                 continue
             if chat_ts:
                 self.state["chat_seen"][chat_id] = chat_ts
+                changed = True
+            if unread:
+                unread_checked[chat_id] = time.time()
                 changed = True
             handled_any = False
             for msg in sorted(messages, key=message_ts):
@@ -178,7 +200,7 @@ class Bot:
                 self.state["chat_ts"][chat_id] = max(ts, float(self.state["chat_ts"].get(chat_id, 0)))
                 changed = handled_any = True
                 self.handle_message(chat_id, msg, mid)
-            if handled_any:
+            if handled_any or unread:
                 self.openwa.mark_read(chat_id)
         if changed:
             save_state(self.state)
@@ -206,11 +228,18 @@ class Bot:
             log.info("OpenWA session %s status=%s phone=%s", info.get("name"), info.get("status"), self.own_phone)
         except OpenWAError as err:
             log.warning("Could not read session info (will keep trying): %s", err)
+        try:
+            self.website.lookup("+920000000000", None)  # same harmless probe as --check
+        except WebsiteError as err:
+            log.error("Website bot API check failed at startup: %s", err)
         backoff = poll_seconds
         while _running:
             try:
                 self.poll_once()
                 backoff = poll_seconds
+            except OpenWARateLimited as err:
+                backoff = min(max(backoff * 2, err.retry_after), 120)
+                log.warning("OpenWA rate limit hit; pausing polling for %.0fs", backoff)
             except (OpenWAError, WebsiteError) as err:
                 log.error("poll failed: %s", err)
                 backoff = min(backoff * 2, 120)
@@ -304,8 +333,8 @@ def main() -> None:
     state = load_state()
     bot = Bot(openwa, website, tz, state, int(os.getenv("BACKLOG_SECONDS", "300")))
     start_health_server()
-    log.info("Starting WhatsApp leave bot (poll every %ss)", os.getenv("POLL_SECONDS", "5"))
-    bot.run(float(os.getenv("POLL_SECONDS", "5")))
+    log.info("Starting WhatsApp leave bot (poll every %ss)", os.getenv("POLL_SECONDS", "8"))
+    bot.run(float(os.getenv("POLL_SECONDS", "8")))
 
 
 if __name__ == "__main__":

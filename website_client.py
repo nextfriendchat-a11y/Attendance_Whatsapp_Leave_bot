@@ -37,6 +37,13 @@ class WebsiteClient:
                     data = {"error": res.text[:200]}
                 if res.status_code >= 500:
                     raise WebsiteError(data.get("error") or f"HTTP {res.status_code}", res.status_code)
+                if res.status_code in (401, 403):
+                    raise WebsiteError(
+                        f"Website rejected BOT_API_SECRET (HTTP {res.status_code}) at {self.base}: "
+                        "make Whatsapp/.env BOT_API_SECRET equal the website's BOT_API_SECRET and "
+                        "WEBSITE_BASE_URL point at that website, then restart both",
+                        res.status_code,
+                    )
                 if not res.ok:
                     # 4xx are final (bad input, wrong PIN, unauthorized).
                     raise WebsiteError(data.get("error") or f"HTTP {res.status_code}", res.status_code)

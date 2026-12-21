@@ -126,6 +126,6 @@ Limits of the free tier:
 
 ## Notes
 
-- The bot polls OpenWA every `POLL_SECONDS` (default 5). On a free Web Service, the first request after a spin-down can take about a minute while the service wakes; keep the pinger in place to avoid this.
+- The bot polls OpenWA every `POLL_SECONDS` (default 8; keep it at 8 or higher, lower values can trigger OpenWA's HTTP 429 rate limit). On a free Web Service, the first request after a spin-down can take about a minute while the service wakes; keep the pinger in place to avoid this.
 - Keep `.env` private — it contains the OpenWA API key. Rotate the key in the OpenWA dashboard if it is ever shared.
 - Annual Leave (AL) is recorded by admins only (Admin > Leaves > Record leave).
