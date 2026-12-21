@@ -131,7 +131,8 @@ def fmt_num(n: float) -> str:
 
 
 def is_weekend(d: date) -> bool:
-    return d.weekday() >= 5
+    """Only Sunday is skipped; Saturday is allowed (some staff work alternate Saturdays)."""
+    return d.weekday() == 6
 
 
 # —— month helpers ——
@@ -423,7 +424,7 @@ class ConversationEngine:
                 self.send(
                     chat_id,
                     f"Send the range as day numbers, e.g. *3-6* — month is {label}.\n"
-                    "Saturdays and Sundays are skipped automatically.",
+                    "Sundays are skipped automatically.",
                 )
             else:
                 self.send(chat_id, "Please reply *1* for a single day or *2* for multiple days.")
@@ -435,7 +436,7 @@ class ConversationEngine:
                 self.send(chat_id, parsed)
                 return
             if is_weekend(parsed):
-                self.send(chat_id, f"{fmt_date(parsed)} is a weekend. Please send a working day.")
+                self.send(chat_id, f"{fmt_date(parsed)} is a Sunday. Please send another day.")
                 return
             self._ask_confirm(chat_id, leave_type, [parsed], year, month, past)
             return
@@ -447,7 +448,7 @@ class ConversationEngine:
                 return
             days = working_days(*parsed)
             if not days:
-                self.send(chat_id, "That range has only weekend days. Please send another range.")
+                self.send(chat_id, "That range has only Sundays. Please send another range.")
                 return
             self._ask_confirm(chat_id, leave_type, days, year, month, past)
             return

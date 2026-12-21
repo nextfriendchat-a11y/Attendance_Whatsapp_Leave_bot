@@ -25,7 +25,7 @@ Bot:      Marked... Remaining SL: 7 of 8. Your manager and HR have been notified
 ```
 
 Month: reply `1` (this month), `2` (next month) or a month name such as `January`. Multiple days: reply `2`, then a range such as
-`3-6` (in the chosen month). Weekends are skipped.
+`3-6` (in the chosen month). Sundays are skipped (Saturdays are allowed).
 Other commands: `BALANCE`, `CANCEL`, `LEAVE` (asks SL or CL). Sessions expire after 15 minutes.
 
 ### Earlier months need HR approval
