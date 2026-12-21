@@ -9,6 +9,7 @@ who reply APPROVE <ref> or REJECT <ref> on WhatsApp; only then is the leave mark
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -338,10 +339,17 @@ class ConversationEngine:
 
         if is_link_request(lower):
             self._reset(chat_id)
-            portal_url = (who.get("portalUrl") or "").strip()
+            # Prefer the link from the website (admin-editable). Fall back to PORTAL_URL in Whatsapp/.env
+            # when the website response has none (e.g. the website has not been redeployed yet).
+            portal_url = (who.get("portalUrl") or os.getenv("PORTAL_URL") or "").strip()
             if portal_url:
                 self.send(chat_id, f"Attendance portal link:\n{portal_url}")
             else:
+                log.warning(
+                    "Link request from %s but no portal URL: lookup returned none and PORTAL_URL is unset "
+                    "(redeploy the Website or set PORTAL_URL in Whatsapp/.env)",
+                    chat_id,
+                )
                 self.send(chat_id, "Sorry, the portal link is not available right now. Please ask HR for the link.")
             return
 
