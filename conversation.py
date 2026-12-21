@@ -50,6 +50,7 @@ HELP_TEXT = (
     "Send *SL* to apply for Sick Leave\n"
     "Send *CL* to apply for Casual Leave\n"
     "Send *BALANCE* to see your remaining leaves\n"
+    "Send *LINK* to get the attendance portal link\n"
     "Send *CANCEL* at any time to stop"
 )
 
@@ -76,6 +77,16 @@ HR_HELP_TEXT = (
 
 Sender = Callable[[str, str], bool]
 
+LINK_KEYWORDS = {"link", "links", "url", "portal", "website", "site", "web", "weblink", "lnk"}
+LINK_FILLER = {
+    "what", "whats", "what's", "is", "are", "the", "a", "an", "your", "our", "my", "me", "us", "of", "for", "to",
+    "send", "give", "share", "tell", "need", "want", "get", "pls", "plz", "please", "hi", "hello", "hey", "salam",
+    "bot", "attendance", "portal", "website", "site", "web", "employee", "login", "hr", "servion", "official",
+    "address", "page", "app", "it", "this", "can", "you", "i", "where", "do", "find", "again", "new", "latest",
+    "bhejo", "bhej", "dena", "de", "do", "dein", "dijiye", "kya", "hai", "ka", "ki", "ko", "mujhe", "mujhay",
+    "chahiye", "chahie", "btao", "batao", "bataiye", "yeh", "ye", "wo", "woh", "aur", "or",
+}
+
 
 def detect_type(text: str) -> str | None:
     t = text.lower().strip()
@@ -86,6 +97,16 @@ def detect_type(text: str) -> str | None:
     if re.fullmatch(r"(leave|apply leave|apply|chutti|chhutti|off)", t):
         return "ASK"
     return None
+
+
+def is_link_request(text: str) -> bool:
+    """True when the message is just asking for the portal link, e.g. 'link', 'what is the link', 'link bhejo'."""
+    if re.search(r"\d", text):
+        return False
+    words = re.findall(r"[a-z']+", text.lower())
+    if not words or len(words) > 8:
+        return False
+    return any(w in LINK_KEYWORDS for w in words) and all(w in LINK_KEYWORDS or w in LINK_FILLER for w in words)
 
 
 def parse_clock(text: str) -> str | None:
@@ -313,6 +334,15 @@ class ConversationEngine:
         except WebsiteError as err:
             log.error("lookup failed for %s: %s", chat_id, err)
             self.send(chat_id, "Sorry, the leave system is not reachable right now. Please try again in a few minutes.")
+            return
+
+        if is_link_request(lower):
+            self._reset(chat_id)
+            portal_url = (who.get("portalUrl") or "").strip()
+            if portal_url:
+                self.send(chat_id, f"Attendance portal link:\n{portal_url}")
+            else:
+                self.send(chat_id, "Sorry, the portal link is not available right now. Please ask HR for the link.")
             return
 
         if not who.get("found"):

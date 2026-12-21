@@ -28,6 +28,8 @@ Month: reply `1` (this month), `2` (next month) or a month name such as `January
 `3-6` (in the chosen month). Sundays are skipped (Saturdays are allowed).
 Other commands: `BALANCE`, `CANCEL`, `LEAVE` (asks SL or CL). Sessions expire after 15 minutes.
 
+**Portal link:** when someone asks for the link (`link`, `what is the link`, `portal`, `link bhejo`, ...) the bot replies with the portal URL. The URL is read from the website on every message, so an admin can change it under **Admin > Dashboard > WhatsApp bot link** and the new link is sent immediately (no bot restart). `LINK <code> <PIN>` still links a number to an employee.
+
 ### Earlier months need HR approval
 
 Only the current and next month are applied directly. For an earlier month (reply `3` or type a past month name, up to 12 months back):
@@ -65,7 +67,7 @@ Bot:      ✅ Clocked out at 6:02 PM — Thu 17-Dec-2026. You clocked in at 9:05
 - Writes the standard `attendanceLogs` record (status `P`, time in / time out), so it appears in the admin Attendance list (with a **WhatsApp** badge), the Excel export and the desktop apps.
 - Managers of the employee's teams and HR contacts get a WhatsApp message on every clock-in and clock-out.
 - Employees who are not allowed get "Remote attendance is not enabled for your account".
-- Same rules as the fingerprint device: one clock-in and one clock-out per day, and clock-in is refused if the previous working day (Saturday and Sunday skipped) has no clock-out. Admin fixes yesterday via **Admin > Attendance > Edit**, or marks today's clock-in with **Mark today's clock-in** on the same page.
+- Same rules as the fingerprint device: one clock-in and one clock-out per day, and clock-in is refused if the previous working day (Saturday and Sunday skipped) has no clock-out. Admin fixes yesterday via **Admin > Attendance > Edit**, or marks a clock-in for any date up to today with **Mark clock-in** on the same page.
 - **Overnight:** if the employee clocked in on 17 Dec at 6 PM and sends `clock out` at 1 AM on 18 Dec, it closes the 17 Dec record. The bot replies "Clocked out at 1:00 AM — Fri 18-Dec-2026 (shift of Thu 17-Dec-2026)" and managers/HR get the same wording. Allowed up to `REMOTE_MAX_SHIFT_HOURS` (Website env, default 16 h) after the clock-in.
 - The employee must be linked to the bot like for SL/CL (cell number on the employee/contact, or `LINK <code> <PIN>`).
 
